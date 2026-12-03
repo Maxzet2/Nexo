@@ -9,19 +9,41 @@ import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.response.respond
 import kotlinx.coroutines.CancellationException
 import ru.maxzet2.dto.ApiError
-import ru.maxzet2.error.*
+import ru.maxzet2.error.ChatBusyException
+import ru.maxzet2.error.ChatNotFoundException
+import ru.maxzet2.error.InferenceFailedException
+import ru.maxzet2.error.InferenceTimeoutException
+import ru.maxzet2.error.InferenceUnavailableException
+import ru.maxzet2.error.InvalidRequestException
+import ru.maxzet2.error.MessageNotFoundException
+import ru.maxzet2.error.ModelNotFoundException
+import ru.maxzet2.error.NotificationNotFoundException
+import ru.maxzet2.error.NotificationsUnavailableException
+import ru.maxzet2.error.PersistenceUnavailableException
+import ru.maxzet2.error.ServiceException
+import ru.maxzet2.error.UserNotFoundException
+import ru.maxzet2.error.WorkflowTimeoutException
+import ru.maxzet2.error.WorkflowUnavailableException
 
 fun Application.configureErrorHandling() {
     install(StatusPages) {
         exception<ServiceException> { call, error ->
-            val status = when (error) {
-                is InvalidRequestException -> HttpStatusCode.BadRequest
-                is ChatBusyException -> HttpStatusCode.Conflict
-                is ChatNotFoundException, is MessageNotFoundException, is ModelNotFoundException -> HttpStatusCode.NotFound
-                is InferenceUnavailableException -> HttpStatusCode.ServiceUnavailable
-                is InferenceTimeoutException -> HttpStatusCode.GatewayTimeout
-                is InferenceFailedException -> HttpStatusCode.BadGateway
-            }
+            val status =
+                when (error) {
+                    is InvalidRequestException -> HttpStatusCode.BadRequest
+                    is ChatBusyException -> HttpStatusCode.Conflict
+                    is ChatNotFoundException,
+                    is MessageNotFoundException,
+                    is ModelNotFoundException,
+                    is NotificationNotFoundException,
+                    is UserNotFoundException,
+                    -> HttpStatusCode.NotFound
+                    is InferenceUnavailableException, is PersistenceUnavailableException, is WorkflowUnavailableException,
+                    is NotificationsUnavailableException,
+                    -> HttpStatusCode.ServiceUnavailable
+                    is InferenceTimeoutException, is WorkflowTimeoutException -> HttpStatusCode.GatewayTimeout
+                    is InferenceFailedException -> HttpStatusCode.BadGateway
+                }
             if (status.value >= 500) call.application.log.error(error.code, error)
             call.respond(status, ApiError(error.code, error.message!!))
         }

@@ -1,3 +1,5 @@
+@file:OptIn(kotlin.uuid.ExperimentalUuidApi::class)
+
 package ru.maxzet2.routing.routings
 
 import AddMessageInNewChatRequest
@@ -11,43 +13,69 @@ import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
-import ru.maxzet2.common.MessageResponse
-import ru.maxzet2.common.EditMessageRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.koin.ktor.ext.inject
+import ru.maxzet2.common.EditMessageRequest
+import ru.maxzet2.common.MessageResponse
 import ru.maxzet2.error.InvalidRequestException
+import ru.maxzet2.error.PersistenceUnavailableException
+import ru.maxzet2.service.ChatCommand
 import ru.maxzet2.service.ChatService
+import ru.maxzet2.service.ChatWorkflows
+import java.sql.SQLException
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
 @OptIn(ExperimentalUuidApi::class)
 fun Application.configureChatRouting() {
     val service: ChatService by inject()
+    val workflows: ChatWorkflows by inject()
 
     routing {
         route("/chat") {
             get("/{chatId}/messages") {
-                val chatId = call.parameters["chatId"]?.let { Uuid.parseOrNull(it) }
-                    ?: throw InvalidRequestException("chatId must be a UUID")
-                call.respond(HttpStatusCode.OK, service.listMessages(chatId).map { MessageResponse(it) })
+                val chatId =
+                    call.parameters["chatId"]?.let { Uuid.parseOrNull(it) }
+                        ?: throw InvalidRequestException("chatId must be a UUID")
+                val tree =
+                    try {
+                        withContext(Dispatchers.IO) { service.listMessages(chatId).map(::MessageResponse) }
+                    } catch (e: SQLException) {
+                        throw PersistenceUnavailableException(e)
+                    }
+                call.respond(HttpStatusCode.OK, tree)
             }
             patch("/messages/{nodeId}") {
-                val nodeId = call.parameters["nodeId"]?.let { Uuid.parseOrNull(it) }
-                    ?: throw InvalidRequestException("nodeId must be a UUID")
+                val nodeId =
+                    call.parameters["nodeId"]?.let { Uuid.parseOrNull(it) }
+                        ?: throw InvalidRequestException("nodeId must be a UUID")
                 val req = call.receive<EditMessageRequest>()
-                call.respond(HttpStatusCode.OK, service.edit(nodeId, req.message, req.model))
+                call.respond(
+                    HttpStatusCode.OK,
+                    workflows.send(
+                        ChatCommand(ChatCommand.Kind.EDIT, req.model, req.message, nodeId = nodeId.toString()),
+                        call.request.headers["Idempotency-Key"],
+                    ),
+                )
             }
             post("/chat/message") {
                 val req = call.receive<AddMessageRequest>()
                 if (req.model.isBlank() || req.message.isBlank() || req.userId.isBlank()) {
                     throw InvalidRequestException("userid, model and message are required")
                 }
-                val result = service.addMessage(
-                    userId = Uuid.parseOrNull(req.userId) ?: throw InvalidRequestException("userId must be a UUID"),
-                    chatId = Uuid.parseOrNull(req.chatId) ?: throw InvalidRequestException("chatId must be a UUID"),
-                    parentId = Uuid.parseOrNull(req.parentId) ?: throw InvalidRequestException("parentId must be a UUID"),
-                    text = req.message,
-                    modelName = req.model,
-                )
+                validateUuid(req.userId, "userId")
+                val result =
+                    workflows.send(
+                        ChatCommand(
+                            ChatCommand.Kind.CONTINUATION,
+                            req.model,
+                            req.message,
+                            chatId = validateUuid(req.chatId, "chatId"),
+                            parentId = validateUuid(req.parentId, "parentId"),
+                        ),
+                        call.request.headers["Idempotency-Key"],
+                    )
                 call.respond(HttpStatusCode.OK, result)
             }
             post("/chat/message-in-new-chat") {
@@ -55,14 +83,24 @@ fun Application.configureChatRouting() {
                 if (req.model.isBlank() || req.message.isBlank() || req.userId.isBlank()) {
                     throw InvalidRequestException("userid, model and message are required")
                 }
-                val result = service.addMessage(
-                    userId = Uuid.parseOrNull(req.userId) ?: throw InvalidRequestException("userId must be a UUID"),
-                    text = req.message,
-                    modelName = req.model,
-                    systemPrompt = req.systemPrompt,
-                )
+                val result =
+                    workflows.send(
+                        ChatCommand(
+                            ChatCommand.Kind.NEW,
+                            req.model,
+                            req.message,
+                            userId = validateUuid(req.userId, "userId"),
+                            systemPrompt = req.systemPrompt,
+                        ),
+                        call.request.headers["Idempotency-Key"],
+                    )
                 call.respond(HttpStatusCode.OK, result)
             }
         }
     }
 }
+
+private fun validateUuid(
+    input: String,
+    field: String,
+): String = Uuid.parseOrNull(input)?.toString() ?: throw InvalidRequestException("$field must be a UUID")

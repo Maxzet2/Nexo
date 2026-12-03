@@ -7,20 +7,27 @@ import kotlin.uuid.Uuid
 
 interface MessageRepository {
     fun insert(m: Message)
+
     @OptIn(ExperimentalUuidApi::class)
     fun get(id: Uuid): Message?
+
     @OptIn(ExperimentalUuidApi::class)
     fun pathToRoot(id: Uuid): List<Message>
+
     @OptIn(ExperimentalUuidApi::class)
     fun listByChat(chatId: Uuid): List<Message>
+
     @OptIn(ExperimentalUuidApi::class)
-    fun finish(id: Uuid,
-               content: String,
-               status: MessageStatus,
-               promptTokens: Int?,
-               completionTokens: Int?,
-               latencyMs: Int?,
-               finishReason: String?,
-               error: String?)
+    fun finish(
+        id: Uuid,
+        content: String,
+        status: MessageStatus,
+        promptTokens: Int?,
+        completionTokens: Int?,
+        latencyMs: Int?,
+        finishReason: String?,
+        error: String?,
+    )
+
     fun failStale()
 }

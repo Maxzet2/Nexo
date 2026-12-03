@@ -10,41 +10,44 @@ import org.jetbrains.exposed.v1.core.isNull
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
-import ru.maxzet2.chat.*
+import ru.maxzet2.chat.Chat
+import ru.maxzet2.chat.Message
+import ru.maxzet2.chat.MessageStatus
 import ru.maxzet2.common.Role
 import ru.maxzet2.repository.ChatRepository
 import ru.maxzet2.repository.MessageRepository
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
-private fun ResultRow.toChat() = Chat(
-    id = this[ChatTable.id],
-    title = this[ChatTable.title],
-    creatorId = this[ChatTable.creatorId],
-    systemPrompt = this[ChatTable.systemPrompt],
-    currentMessageId = this[ChatTable.currentMessageId],
-    createdAt = this[ChatTable.createdAt],
-    updatedAt = this[ChatTable.updatedAt],
-)
+private fun ResultRow.toChat() =
+    Chat(
+        id = this[ChatTable.id],
+        title = this[ChatTable.title],
+        creatorId = this[ChatTable.creatorId],
+        systemPrompt = this[ChatTable.systemPrompt],
+        currentMessageId = this[ChatTable.currentMessageId],
+        createdAt = this[ChatTable.createdAt],
+        updatedAt = this[ChatTable.updatedAt],
+    )
 
-private fun ResultRow.toMessage() = Message(
-    id = this[MessageTable.id],
-    chatId = this[MessageTable.chatId],
-    parentId = this[MessageTable.parentId],
-    role = Role.valueOf(this[MessageTable.role].uppercase()),
-    modelName = this[MessageTable.model],
-    content = this[MessageTable.content],
-    status = MessageStatus.valueOf(this[MessageTable.status].uppercase()),
-    promptTokens = this[MessageTable.promptTokens],
-    completionTokens = this[MessageTable.completionTokens],
-    latencyMs = this[MessageTable.latencyMs],
-    finishReason = this[MessageTable.finishReason],
-    error = this[MessageTable.error],
-    createdAt = this[MessageTable.createdAt],
-)
+private fun ResultRow.toMessage() =
+    Message(
+        id = this[MessageTable.id],
+        chatId = this[MessageTable.chatId],
+        parentId = this[MessageTable.parentId],
+        role = Role.valueOf(this[MessageTable.role].uppercase()),
+        modelName = this[MessageTable.model],
+        content = this[MessageTable.content],
+        status = MessageStatus.valueOf(this[MessageTable.status].uppercase()),
+        promptTokens = this[MessageTable.promptTokens],
+        completionTokens = this[MessageTable.completionTokens],
+        latencyMs = this[MessageTable.latencyMs],
+        finishReason = this[MessageTable.finishReason],
+        error = this[MessageTable.error],
+        createdAt = this[MessageTable.createdAt],
+    )
 
 class ExposedChatRepository : ChatRepository {
-
     override fun create(chat: Chat) {
         ChatTable.insert {
             it[id] = chat.id
@@ -58,7 +61,8 @@ class ExposedChatRepository : ChatRepository {
     }
 
     override fun getForUpdate(id: Uuid): Chat? =
-        ChatTable.selectAll()
+        ChatTable
+            .selectAll()
             .where { (ChatTable.id eq id) and ChatTable.deletedAt.isNull() }
             .forUpdate()
             .singleOrNull()
@@ -66,19 +70,21 @@ class ExposedChatRepository : ChatRepository {
 
     override fun touch(id: Uuid) {
         ChatTable.update({ ChatTable.id eq id }) {
-            it[updatedAt] = kotlin.time.Clock.System.now()
+            it[updatedAt] =
+                kotlin.time.Clock.System
+                    .now()
         }
     }
 
     override fun listByCreator(userId: Uuid): List<Chat> =
-        ChatTable.selectAll()
+        ChatTable
+            .selectAll()
             .where { (ChatTable.creatorId eq userId) and ChatTable.deletedAt.isNull() }
             .orderBy(ChatTable.updatedAt, SortOrder.DESC)
             .map { it.toChat() }
 }
 
 class ExposedMessageRepository : MessageRepository {
-
     override fun insert(m: Message) {
         MessageTable.insert {
             it[id] = m.id
@@ -98,11 +104,16 @@ class ExposedMessageRepository : MessageRepository {
     }
 
     override fun get(id: Uuid): Message? =
-        MessageTable.selectAll().where { MessageTable.id eq id }
-            .singleOrNull()?.toMessage()
+        MessageTable
+            .selectAll()
+            .where { MessageTable.id eq id }
+            .singleOrNull()
+            ?.toMessage()
 
     override fun listByChat(chatId: Uuid): List<Message> =
-        MessageTable.selectAll().where { MessageTable.chatId eq chatId }
+        MessageTable
+            .selectAll()
+            .where { MessageTable.chatId eq chatId }
             .orderBy(MessageTable.createdAt)
             .map { it.toMessage() }
 
@@ -117,9 +128,14 @@ class ExposedMessageRepository : MessageRepository {
     }
 
     override fun finish(
-        id: Uuid, content: String, status: MessageStatus,
-        promptTokens: Int?, completionTokens: Int?, latencyMs: Int?,
-        finishReason: String?, error: String?,
+        id: Uuid,
+        content: String,
+        status: MessageStatus,
+        promptTokens: Int?,
+        completionTokens: Int?,
+        latencyMs: Int?,
+        finishReason: String?,
+        error: String?,
     ) {
         MessageTable.update({ MessageTable.id eq id }) {
             it[MessageTable.content] = content

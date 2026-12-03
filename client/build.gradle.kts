@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "ru.Maxzet2"
-version = "1.0-SNAPSHOT"
+version = libs.versions.nexo.get()
 
 dependencies {
     implementation(libs.ktor.server.core)
@@ -27,12 +27,16 @@ dependencies {
     implementation(libs.koin.ktor)
     implementation(libs.logback.classic)
 
-    testImplementation(kotlin("test"))
+    testImplementation(libs.kotlin.test.junit5)
     testImplementation(libs.ktor.server.test.host)
 }
 
 kotlin {
-    jvmToolchain(25)
+    jvmToolchain(
+        libs.versions.jdk
+            .get()
+            .toInt(),
+    )
 }
 
 tasks.test {

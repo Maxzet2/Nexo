@@ -6,15 +6,18 @@ plugins {
 }
 
 group = "ru.Maxzet2"
-version = "1.0-SNAPSHOT"
+version = libs.versions.nexo.get()
 
 dependencies {
     implementation(project(":server:core"))
     implementation(project(":server:business"))
     implementation(project(":server:persistence-postgres"))
-    implementation(project(":server:inference-api"))
-    implementation(project(":server:inference-triton"))
-    implementation(project(":server:tokenizer"))
+    implementation(project(":server:inference-rpc"))
+    implementation(project(":server:notifications-rpc"))
+    implementation(libs.grpc.netty.shaded)
+    implementation(libs.temporal.sdk)
+    implementation(libs.coroutines.jdk8)
+    implementation(libs.exposed.jdbc)
 
     implementation(libs.ktor.server.core)
     implementation(libs.ktor.server.cio)
@@ -26,7 +29,7 @@ dependencies {
     implementation(libs.koin.ktor)
     implementation(libs.logback.classic)
 
-    testImplementation(kotlin("test"))
+    testImplementation(libs.kotlin.test.junit5)
     testImplementation(libs.exposed.jdbc)
     testImplementation(libs.exposed.kotlin.datetime)
     testImplementation(libs.h2)
@@ -34,11 +37,27 @@ dependencies {
 }
 
 kotlin {
-    jvmToolchain(25)
+    jvmToolchain(
+        libs.versions.jdk
+            .get()
+            .toInt(),
+    )
 }
 
 tasks.test {
-    useJUnitPlatform()
+    useJUnitPlatform { excludeTags("compose") }
+}
+
+tasks.register<Test>("composeTest") {
+    group = "verification"
+    description = "Runs REST integration tests against a running Nexo Compose stack."
+    testClassesDirs =
+        sourceSets.test
+            .get()
+            .output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform { includeTags("compose") }
+    outputs.upToDateWhen { false }
 }
 
 application {
@@ -46,7 +65,7 @@ application {
 }
 
 ktor {
-    fatJar{ archiveFileName.set("app.jar") }
+    fatJar { archiveFileName.set("app.jar") }
 }
 
 tasks.withType<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar> {

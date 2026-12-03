@@ -2,7 +2,10 @@ package ru.maxzet2.inference.triton
 
 import io.grpc.Status
 import kotlinx.coroutines.CancellationException
-import ru.maxzet2.error.*
+import ru.maxzet2.error.InferenceFailedException
+import ru.maxzet2.error.InferenceTimeoutException
+import ru.maxzet2.error.InferenceUnavailableException
+import ru.maxzet2.error.ModelNotFoundException
 import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals

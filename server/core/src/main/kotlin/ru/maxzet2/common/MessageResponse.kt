@@ -19,7 +19,13 @@ data class MessageResponse(
     val createdAt: String,
 ) {
     constructor(message: Message) : this(
-        message.id, message.chatId, message.parentId, message.role,
-        message.modelName, message.content, message.status, message.createdAt.toString(),
+        message.id,
+        message.chatId,
+        message.parentId,
+        message.role,
+        message.modelName,
+        message.content,
+        message.status,
+        message.createdAt.toString(),
     )
 }
