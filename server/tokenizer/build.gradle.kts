@@ -6,11 +6,15 @@ plugins {
 dependencies {
     api(project(":server:core"))
     implementation(libs.hugging.face.tokenizer)
-    testImplementation(kotlin("test"))
+    testImplementation(libs.kotlin.test.junit5)
 }
 
 kotlin {
-    jvmToolchain(25)
+    jvmToolchain(
+        libs.versions.jdk
+            .get()
+            .toInt(),
+    )
 }
 
 tasks.test {

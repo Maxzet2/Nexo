@@ -1,21 +1,15 @@
-FROM bellsoft/liberica-runtime-container:jdk-25-glibc AS builder
-
-RUN apk add --no-cache libstdc++ # для токенизатора
-
+FROM bellsoft/liberica-runtime-container:jdk-25-glibc AS build
+RUN apk add --no-cache libstdc++
 WORKDIR /app
-
 COPY gradlew gradle.properties settings.gradle.kts build.gradle.kts ./
 COPY gradle/ ./gradle/
 COPY client/build.gradle.kts ./client/build.gradle.kts
 COPY server/ ./server/
 RUN chmod +x gradlew
-RUN --mount=type=cache,target=/root/.gradle ./gradlew :server:buildFatJar --no-daemon
+RUN --mount=type=cache,id=nexo-gradle,target=/root/.gradle,sharing=locked ./gradlew :server:installDist --no-daemon
 
 FROM bellsoft/liberica-runtime-container:jre-25-slim-glibc
-
-COPY --from=builder /usr/lib/libstdc++.so.6* /usr/lib/libgcc_s.so.1 /usr/lib/
-
 WORKDIR /app
-COPY --from=builder /app/server/build/libs/app.jar /app/app.jar
-
-ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+COPY --from=build /app/server/build/install/server/ ./
+EXPOSE 8080
+ENTRYPOINT ["/app/bin/server"]

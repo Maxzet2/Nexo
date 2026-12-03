@@ -1,0 +1,42 @@
+syntax = "proto3";
+
+package nexo.notifications.v1;
+option java_package = "ru.maxzet2.notifications.rpc";
+option java_multiple_files = true;
+
+service Notifications {
+  rpc Record(Notification) returns (Notification);
+  rpc List(ListRequest) returns (ListReply);
+  rpc MarkRead(MarkReadRequest) returns (Notification);
+}
+
+enum GenerationStatus {
+  GENERATION_STATUS_UNSPECIFIED = 0;
+  ANSWER_READY = 1;
+  GENERATION_FAILED = 2;
+}
+
+message Notification {
+  string operation_id = 1;
+  string user_id = 2;
+  string chat_id = 3;
+  GenerationStatus status = 4;
+  int64 created_at_ms = 5;
+  optional int64 read_at_ms = 6;
+}
+
+message ListRequest {
+  string user_id = 1;
+  int32 limit = 2;
+  string after = 3;
+}
+
+message ListReply {
+  repeated Notification items = 1;
+  string next = 2;
+}
+
+message MarkReadRequest {
+  string user_id = 1;
+  string operation_id = 2;
+}

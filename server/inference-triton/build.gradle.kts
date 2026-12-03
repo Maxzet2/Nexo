@@ -17,31 +17,37 @@ dependencies {
     implementation(libs.grpc.kotlin.stub)
     implementation(libs.grpc.netty.shaded)
     implementation(libs.javax.annotation)
-    testImplementation(kotlin("test"))
+    testImplementation(libs.kotlin.test.junit5)
 }
 
 kotlin {
-    jvmToolchain(25)
+    jvmToolchain(
+        libs.versions.jdk
+            .get()
+            .toInt(),
+    )
 }
 
 tasks.test {
     useJUnitPlatform()
 }
 
-val protobufVersion = libs.versions.protobuf.asProvider().get()
-val grpcVersion = libs.versions.grpc.asProvider().get()
-val grpcKotlinVersion = libs.versions.grpc.kotlin.get()
-
 protobuf {
     protoc {
-        artifact = "com.google.protobuf:protoc:$protobufVersion"
+        artifact =
+            libs.protoc.compiler
+                .get()
+                .toString()
     }
     plugins {
         create("grpc") {
-            artifact = "io.grpc:protoc-gen-grpc-java:$grpcVersion"
+            artifact =
+                libs.protoc.grpc.java
+                    .get()
+                    .toString()
         }
         create("grpckt") {
-            artifact = "io.grpc:protoc-gen-grpc-kotlin:$grpcKotlinVersion:jdk8@jar"
+            artifact = "${libs.protoc.grpc.kotlin.get()}:jdk8@jar"
         }
     }
     generateProtoTasks {
@@ -56,4 +62,3 @@ protobuf {
         }
     }
 }
-

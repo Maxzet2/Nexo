@@ -10,16 +10,10 @@ import io.ktor.server.routing.routing
 
 fun Application.configureSystemRouting() {
     routing {
-        route("/system") {
-            post("/send_attachment") {
-                // логика загрузки вложений
-                // также предполагается что клиенту вернется адрес вложения, а потом отправится запрос с адресом вложения
-            }
-        }
         get("/healthy") {
             call.respondText(
                 "OK",
-                ContentType.Text.Plain
+                ContentType.Text.Plain,
             )
         }
     }

@@ -6,12 +6,15 @@ plugins {
 
 dependencies {
     api(libs.kotlinx.serialization.json)
-    // Existing User.kt imports io.ktor.util.Hash; preserve its source unchanged.
     implementation(libs.ktor.server.core)
 }
 
 kotlin {
-    jvmToolchain(25)
+    jvmToolchain(
+        libs.versions.jdk
+            .get()
+            .toInt(),
+    )
 }
 
 tasks.test {
