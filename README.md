@@ -21,3 +21,20 @@
 - PostgreSQL для пользователей и чатов
 - Модели будут храниться во внутреннем хранилище сервера
 - Вложения чатов и изображения будет храниться на S3 (или подобном сервисе)
+
+## Backend Nexo · лабораторные №2 и №3
+
+Backend запускается через Docker Compose. Задайте `POSTGRES_USER` и
+`POSTGRES_PASSWORD` в окружении или передайте локальный файл через `--env-file`.
+Для запуска без GPU выполните из корня проекта:
+
+```bash
+MODEL_PROVIDER=test docker compose -f docker/docker-compose.yaml up --build --wait
+```
+
+Запуск с Triton и остальные настройки описаны в [server/README.md](server/README.md).
+REST-контракт для Android, iOS и Desktop описан в [docs/chat-api.md](docs/chat-api.md).
+
+## Клиент Nexo · лабораторная №4
+
+[Запуск Android, iOS, Windows и macOS](client/README.md) · [Сценарии демонстрации](client/USE_CASES.md)

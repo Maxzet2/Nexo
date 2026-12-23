@@ -4,9 +4,14 @@ import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import org.flywaydb.core.Flyway
 import org.jetbrains.exposed.v1.jdbc.Database
+import javax.sql.DataSource
+
+interface DatabaseHandle :
+    DataSource,
+    AutoCloseable
 
 object DatabaseFactory {
-    fun init(): AutoCloseable {
+    fun init(): DatabaseHandle {
         val ds =
             HikariDataSource(
                 HikariConfig().apply {
@@ -27,7 +32,9 @@ object DatabaseFactory {
                 .load()
                 .migrate()
             Database.connect(ds)
-            return ds
+            return object : DatabaseHandle, DataSource by ds {
+                override fun close() = ds.close()
+            }
         } catch (e: Exception) {
             ds.close()
             throw e

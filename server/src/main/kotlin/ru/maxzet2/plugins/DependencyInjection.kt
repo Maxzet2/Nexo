@@ -8,6 +8,7 @@ import io.temporal.serviceclient.RpcRetryOptions
 import io.temporal.serviceclient.WorkflowServiceStubs
 import io.temporal.serviceclient.WorkflowServiceStubsOptions
 import org.koin.ktor.plugin.Koin
+import ru.maxzet2.service.AccountService
 import ru.maxzet2.service.ChatActivitiesImpl
 import ru.maxzet2.service.ChatWorkflows
 import ru.maxzet2.service.RemoteModels
@@ -59,7 +60,7 @@ fun Application.configureDependencyInjection() {
             }
         }
         install(Koin) {
-            modules(appModule(chats, models, workflows, notifications))
+            modules(appModule(chats, models, workflows, notifications, AccountService(database)))
         }
     } catch (e: Exception) {
         temporal.shutdownNow()

@@ -43,3 +43,8 @@ bin/
 
 ### Папка с моделями для Inference сервака ###
 model_repository
+local.properties
+
+### Xcode ###
+xcuserdata/
+DerivedData/
