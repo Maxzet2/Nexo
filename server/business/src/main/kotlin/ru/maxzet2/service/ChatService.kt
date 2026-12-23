@@ -35,7 +35,7 @@ class ChatService(
         try {
             chatTransaction {
                 validate(text, model)
-                existingPreparation(draftId)?.let { return@chatTransaction it }
+                existingPreparation(draftId, userId)?.let { return@chatTransaction it }
                 val now = Clock.System.now()
                 val chat = Chat(draftId, text.take(60), userId, systemPrompt, null, now, now)
                 chats.create(chat)
@@ -45,7 +45,7 @@ class ChatService(
             if (e.sqlState == "23503") throw UserNotFoundException(userId.toString())
             if (e.sqlState != "23505") throw e
             // A timed-out activity may have committed while the next attempt waited on its primary key.
-            chatTransaction { existingPreparation(draftId) ?: throw e }
+            chatTransaction { existingPreparation(draftId, userId) ?: throw e }
         }
 
     fun prepareContinuation(
@@ -54,13 +54,16 @@ class ChatService(
         parentId: Uuid,
         text: String,
         model: String,
+        owner: Uuid? = null,
     ): GenerationPreparation =
         chatTransaction {
             validate(text, model)
             val chat = chats.getForUpdate(chatId) ?: throw ChatNotFoundException(chatId.toString())
-            existingPreparation(draftId)?.let { return@chatTransaction it }
-            checkAvailable(chat)
+            if (owner != null && chat.creatorId != owner) throw ChatNotFoundException(chatId.toString())
+            existingPreparation(draftId, owner)?.let { return@chatTransaction it }
             val parent = messages.get(parentId) ?: throw MessageNotFoundException(parentId.toString())
+            if (owner != null && parent.chatId != chat.id) throw MessageNotFoundException(parentId.toString())
+            checkAvailable(chat)
             if (parent.chatId != chat.id || parent.role != Role.ASSISTANT || parent.status != MessageStatus.DONE) {
                 throw InvalidRequestException("parentId должен указывать на завершённый ответ этого чата")
             }
@@ -72,13 +75,15 @@ class ChatService(
         nodeId: Uuid,
         text: String,
         model: String,
+        owner: Uuid? = null,
     ): GenerationPreparation =
         chatTransaction {
             validate(text, model)
             val old = messages.get(nodeId) ?: throw MessageNotFoundException(nodeId.toString())
+            val chat = chats.getForUpdate(old.chatId)
+            if (chat == null || owner != null && chat.creatorId != owner) throw MessageNotFoundException(nodeId.toString())
             if (old.role != Role.USER) throw InvalidRequestException("Редактировать можно только user-сообщения")
-            val chat = chats.getForUpdate(old.chatId) ?: throw ChatNotFoundException(old.chatId.toString())
-            existingPreparation(draftId)?.let { return@chatTransaction it }
+            existingPreparation(draftId, owner)?.let { return@chatTransaction it }
             checkAvailable(chat)
             prepare(chat, old.parentId, text, model, draftId)
         }
@@ -96,9 +101,13 @@ class ChatService(
             stored(chat, final)
         }
 
-    fun listMessages(chatId: Uuid): List<Message> =
+    fun listMessages(
+        chatId: Uuid,
+        owner: Uuid? = null,
+    ): List<Message> =
         chatTransaction {
-            chats.getForUpdate(chatId) ?: throw ChatNotFoundException(chatId.toString())
+            val chat = chats.getForUpdate(chatId) ?: throw ChatNotFoundException(chatId.toString())
+            if (owner != null && chat.creatorId != owner) throw ChatNotFoundException(chatId.toString())
             messages.listByChat(chatId).map(::expireStale)
         }
 
@@ -157,9 +166,13 @@ class ChatService(
         chat.creatorId.toString(),
     )
 
-    private fun existingPreparation(draftId: Uuid): GenerationPreparation? {
+    private fun existingPreparation(
+        draftId: Uuid,
+        owner: Uuid?,
+    ): GenerationPreparation? {
         val draft = messages.get(draftId) ?: return null
         val chat = chats.getForUpdate(draft.chatId) ?: throw ChatNotFoundException(draft.chatId.toString())
+        if (owner != null && chat.creatorId != owner) throw ChatNotFoundException(draft.chatId.toString())
         val current = messages.get(draftId) ?: throw MessageNotFoundException(draftId.toString())
         val final = expireStale(current)
         return if (final.status == MessageStatus.GENERATING) {

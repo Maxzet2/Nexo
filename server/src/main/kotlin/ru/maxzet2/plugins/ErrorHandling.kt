@@ -1,5 +1,6 @@
 package ru.maxzet2.plugins
 
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
 import io.ktor.server.application.install
@@ -9,11 +10,14 @@ import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.response.respond
 import kotlinx.coroutines.CancellationException
 import ru.maxzet2.dto.ApiError
+import ru.maxzet2.error.AuthenticationBusyException
+import ru.maxzet2.error.AuthenticationRequiredException
 import ru.maxzet2.error.ChatBusyException
 import ru.maxzet2.error.ChatNotFoundException
 import ru.maxzet2.error.InferenceFailedException
 import ru.maxzet2.error.InferenceTimeoutException
 import ru.maxzet2.error.InferenceUnavailableException
+import ru.maxzet2.error.InvalidCredentialsException
 import ru.maxzet2.error.InvalidRequestException
 import ru.maxzet2.error.MessageNotFoundException
 import ru.maxzet2.error.ModelNotFoundException
@@ -22,6 +26,7 @@ import ru.maxzet2.error.NotificationsUnavailableException
 import ru.maxzet2.error.PersistenceUnavailableException
 import ru.maxzet2.error.ServiceException
 import ru.maxzet2.error.UserNotFoundException
+import ru.maxzet2.error.UsernameTakenException
 import ru.maxzet2.error.WorkflowTimeoutException
 import ru.maxzet2.error.WorkflowUnavailableException
 
@@ -31,7 +36,9 @@ fun Application.configureErrorHandling() {
             val status =
                 when (error) {
                     is InvalidRequestException -> HttpStatusCode.BadRequest
-                    is ChatBusyException -> HttpStatusCode.Conflict
+                    is ChatBusyException, is UsernameTakenException -> HttpStatusCode.Conflict
+                    is AuthenticationRequiredException, is InvalidCredentialsException -> HttpStatusCode.Unauthorized
+                    is AuthenticationBusyException -> HttpStatusCode.TooManyRequests
                     is ChatNotFoundException,
                     is MessageNotFoundException,
                     is ModelNotFoundException,
@@ -44,6 +51,9 @@ fun Application.configureErrorHandling() {
                     is InferenceTimeoutException, is WorkflowTimeoutException -> HttpStatusCode.GatewayTimeout
                     is InferenceFailedException -> HttpStatusCode.BadGateway
                 }
+            if (error is AuthenticationRequiredException) {
+                call.response.headers.append(HttpHeaders.WWWAuthenticate, "Bearer")
+            }
             if (status.value >= 500) call.application.log.error(error.code, error)
             call.respond(status, ApiError(error.code, error.message!!))
         }

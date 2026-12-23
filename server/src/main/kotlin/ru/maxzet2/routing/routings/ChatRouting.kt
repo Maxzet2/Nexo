@@ -20,6 +20,7 @@ import ru.maxzet2.common.EditMessageRequest
 import ru.maxzet2.common.MessageResponse
 import ru.maxzet2.error.InvalidRequestException
 import ru.maxzet2.error.PersistenceUnavailableException
+import ru.maxzet2.service.AccountService
 import ru.maxzet2.service.ChatCommand
 import ru.maxzet2.service.ChatService
 import ru.maxzet2.service.ChatWorkflows
@@ -31,22 +32,28 @@ import kotlin.uuid.Uuid
 fun Application.configureChatRouting() {
     val service: ChatService by inject()
     val workflows: ChatWorkflows by inject()
+    val accounts: AccountService by inject()
 
     routing {
         route("/chat") {
+            get {
+                call.respond(accounts.listChats(accounts.principal(call.bearerToken())))
+            }
             get("/{chatId}/messages") {
+                val owner = Uuid.parse(accounts.principal(call.bearerToken()))
                 val chatId =
                     call.parameters["chatId"]?.let { Uuid.parseOrNull(it) }
                         ?: throw InvalidRequestException("chatId must be a UUID")
                 val tree =
                     try {
-                        withContext(Dispatchers.IO) { service.listMessages(chatId).map(::MessageResponse) }
+                        withContext(Dispatchers.IO) { service.listMessages(chatId, owner).map(::MessageResponse) }
                     } catch (e: SQLException) {
                         throw PersistenceUnavailableException(e)
                     }
                 call.respond(HttpStatusCode.OK, tree)
             }
             patch("/messages/{nodeId}") {
+                val owner = accounts.principal(call.bearerToken())
                 val nodeId =
                     call.parameters["nodeId"]?.let { Uuid.parseOrNull(it) }
                         ?: throw InvalidRequestException("nodeId must be a UUID")
@@ -54,23 +61,24 @@ fun Application.configureChatRouting() {
                 call.respond(
                     HttpStatusCode.OK,
                     workflows.send(
-                        ChatCommand(ChatCommand.Kind.EDIT, req.model, req.message, nodeId = nodeId.toString()),
+                        ChatCommand(ChatCommand.Kind.EDIT, req.model, req.message, userId = owner, nodeId = nodeId.toString()),
                         call.request.headers["Idempotency-Key"],
                     ),
                 )
             }
             post("/chat/message") {
+                val owner = accounts.principal(call.bearerToken())
                 val req = call.receive<AddMessageRequest>()
-                if (req.model.isBlank() || req.message.isBlank() || req.userId.isBlank()) {
-                    throw InvalidRequestException("userid, model and message are required")
+                if (req.model.isBlank() || req.message.isBlank()) {
+                    throw InvalidRequestException("model and message are required")
                 }
-                validateUuid(req.userId, "userId")
                 val result =
                     workflows.send(
                         ChatCommand(
                             ChatCommand.Kind.CONTINUATION,
                             req.model,
                             req.message,
+                            userId = owner,
                             chatId = validateUuid(req.chatId, "chatId"),
                             parentId = validateUuid(req.parentId, "parentId"),
                         ),
@@ -79,9 +87,10 @@ fun Application.configureChatRouting() {
                 call.respond(HttpStatusCode.OK, result)
             }
             post("/chat/message-in-new-chat") {
+                val owner = accounts.principal(call.bearerToken())
                 val req = call.receive<AddMessageInNewChatRequest>()
-                if (req.model.isBlank() || req.message.isBlank() || req.userId.isBlank()) {
-                    throw InvalidRequestException("userid, model and message are required")
+                if (req.model.isBlank() || req.message.isBlank()) {
+                    throw InvalidRequestException("model and message are required")
                 }
                 val result =
                     workflows.send(
@@ -89,7 +98,7 @@ fun Application.configureChatRouting() {
                             ChatCommand.Kind.NEW,
                             req.model,
                             req.message,
-                            userId = validateUuid(req.userId, "userId"),
+                            userId = owner,
                             systemPrompt = req.systemPrompt,
                         ),
                         call.request.headers["Idempotency-Key"],

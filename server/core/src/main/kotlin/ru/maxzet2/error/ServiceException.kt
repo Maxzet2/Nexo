@@ -55,3 +55,11 @@ class NotificationNotFoundException : ServiceException("notification_not_found",
 class NotificationsUnavailableException(
     cause: Throwable,
 ) : ServiceException("notifications_unavailable", "Notifications are unavailable", cause)
+
+class AuthenticationRequiredException : ServiceException("unauthorized", "Sign in to continue")
+
+class InvalidCredentialsException : ServiceException("invalid_credentials", "Incorrect username or password")
+
+class UsernameTakenException : ServiceException("username_taken", "This username is already taken")
+
+class AuthenticationBusyException : ServiceException("auth_busy", "Too many sign-in requests")

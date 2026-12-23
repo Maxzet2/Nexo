@@ -10,17 +10,19 @@ import kotlinx.serialization.Serializable
 import org.koin.ktor.ext.inject
 import ru.maxzet2.error.InvalidRequestException
 import ru.maxzet2.notifications.rpc.Notification
+import ru.maxzet2.service.AccountService
 import ru.maxzet2.service.RemoteNotifications
 import java.time.Instant
 import java.util.UUID
 
 fun Application.configureNotificationsRouting() {
     val notifications: RemoteNotifications by inject()
+    val accounts: AccountService by inject()
 
     routing {
         route("/notifications") {
             get {
-                val userId = notificationId(call.request.queryParameters["userId"], "userId")
+                val userId = accounts.principal(call.bearerToken())
                 val requestedLimit = call.request.queryParameters["limit"]
                 val limit = requestedLimit?.toIntOrNull() ?: 50
                 if (limit !in 1..100 || requestedLimit != null && requestedLimit.toIntOrNull() == null) {
@@ -30,7 +32,7 @@ fun Application.configureNotificationsRouting() {
                 call.respond(NotificationPage(result.itemsList.map { it.toResponse() }, result.next.ifEmpty { null }))
             }
             patch("/{operationId}/read") {
-                val userId = notificationId(call.request.queryParameters["userId"], "userId")
+                val userId = accounts.principal(call.bearerToken())
                 val operationId = notificationId(call.parameters["operationId"], "operationId")
                 call.respond(notifications.markRead(userId, operationId).toResponse())
             }

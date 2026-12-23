@@ -13,7 +13,7 @@ dependencyResolutionManagement {
     }
 }
 
-include("server", "inference-service", "notifications-service", "client")
+include("server", "inference-service", "notifications-service")
 project(":inference-service").projectDir = file("server/inference-service")
 project(":notifications-service").projectDir = file("server/notifications-service")
 

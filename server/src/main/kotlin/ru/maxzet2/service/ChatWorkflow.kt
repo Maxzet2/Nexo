@@ -255,6 +255,7 @@ class ChatActivitiesImpl(
                                     Uuid.parse(requireNotNull(request.parentId)),
                                     request.text,
                                     request.model,
+                                    owner = request.userId?.let(Uuid::parse),
                                 )
                             ChatCommand.Kind.EDIT ->
                                 chats.prepareEdit(
@@ -262,6 +263,7 @@ class ChatActivitiesImpl(
                                     Uuid.parse(requireNotNull(request.nodeId)),
                                     request.text,
                                     request.model,
+                                    owner = request.userId?.let(Uuid::parse),
                                 )
                         }
                     }
@@ -383,7 +385,6 @@ class ChatWorkflows(
                         try {
                             workflow.start(id, encoded)
                         } catch (_: WorkflowExecutionAlreadyStarted) {
-                            // The same request already owns this workflow ID.
                         }
                     }
                     client.newUntypedWorkflowStub(workflowId).getResultAsync(String::class.java).await()
