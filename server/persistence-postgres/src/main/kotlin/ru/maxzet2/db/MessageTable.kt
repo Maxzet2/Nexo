@@ -1,4 +1,5 @@
 @file:OptIn(kotlin.uuid.ExperimentalUuidApi::class)
+
 package ru.maxzet2.db
 
 import org.jetbrains.exposed.v1.core.Table

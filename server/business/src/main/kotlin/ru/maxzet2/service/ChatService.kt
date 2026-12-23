@@ -1,184 +1,218 @@
+@file:OptIn(kotlin.uuid.ExperimentalUuidApi::class)
+
 package ru.maxzet2.service
 
+import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
-import ru.maxzet2.error.ChatBusyException
-import ru.maxzet2.error.ChatNotFoundException
-import ru.maxzet2.error.MessageNotFoundException
-import ru.maxzet2.error.InvalidRequestException
 import ru.maxzet2.chat.Chat
 import ru.maxzet2.chat.Message
 import ru.maxzet2.chat.MessageStatus
-import ru.maxzet2.common.Prepared
 import ru.maxzet2.common.Role
 import ru.maxzet2.common.SendResult
+import ru.maxzet2.error.ChatBusyException
+import ru.maxzet2.error.ChatNotFoundException
+import ru.maxzet2.error.InvalidRequestException
+import ru.maxzet2.error.MessageNotFoundException
+import ru.maxzet2.error.UserNotFoundException
 import ru.maxzet2.repository.ChatRepository
 import ru.maxzet2.repository.MessageRepository
+import java.sql.SQLException
 import kotlin.time.Clock
-import kotlin.time.Instant
-import kotlin.uuid.ExperimentalUuidApi
+import kotlin.time.Duration.Companion.minutes
 import kotlin.uuid.Uuid
 
 class ChatService(
     private val chats: ChatRepository,
     private val messages: MessageRepository,
-    private val models: ModelService
 ) {
-    private val gate = Any()
-
-    @OptIn(ExperimentalUuidApi::class)
-    fun addMessage(
+    fun prepareNew(
+        draftId: Uuid,
         userId: Uuid,
+        text: String,
+        model: String,
+        systemPrompt: String,
+    ): GenerationPreparation =
+        try {
+            chatTransaction {
+                validate(text, model)
+                existingPreparation(draftId)?.let { return@chatTransaction it }
+                val now = Clock.System.now()
+                val chat = Chat(draftId, text.take(60), userId, systemPrompt, null, now, now)
+                chats.create(chat)
+                prepare(chat, null, text, model, draftId)
+            }
+        } catch (e: SQLException) {
+            if (e.sqlState == "23503") throw UserNotFoundException(userId.toString())
+            if (e.sqlState != "23505") throw e
+            // A timed-out activity may have committed while the next attempt waited on its primary key.
+            chatTransaction { existingPreparation(draftId) ?: throw e }
+        }
+
+    fun prepareContinuation(
+        draftId: Uuid,
         chatId: Uuid,
         parentId: Uuid,
         text: String,
-        modelName: String,
-    ): SendResult {
-        val prep: Prepared = transaction {
+        model: String,
+    ): GenerationPreparation =
+        chatTransaction {
+            validate(text, model)
             val chat = chats.getForUpdate(chatId) ?: throw ChatNotFoundException(chatId.toString())
-            if (messages.listByChat(chat.id).any { it.status == MessageStatus.GENERATING }) {
-                throw ChatBusyException()
-            }
+            existingPreparation(draftId)?.let { return@chatTransaction it }
+            checkAvailable(chat)
             val parent = messages.get(parentId) ?: throw MessageNotFoundException(parentId.toString())
             if (parent.chatId != chat.id || parent.role != Role.ASSISTANT || parent.status != MessageStatus.DONE) {
                 throw InvalidRequestException("parentId должен указывать на завершённый ответ этого чата")
             }
-            val user = userMessage(chat.id, parent.id, text)
-            messages.insert(user)
-            val draft = assistantDraft(chat.id, user.id, modelName)
-            messages.insert(draft)
-            chats.touch(chat.id)
-            Prepared(chat, user, draft)
+            prepare(chat, parent.id, text, model, draftId)
         }
-        return generateAndFinish(prep, modelName)
-    }
 
-    @OptIn(ExperimentalUuidApi::class)
-    fun addMessage(
-        userId: Uuid,
+    fun prepareEdit(
+        draftId: Uuid,
+        nodeId: Uuid,
         text: String,
-        modelName: String,
-        systemPrompt: String,
-    ): SendResult {
-        val prep: Prepared = transaction {
-            val now = now()
-            val chat = Chat(
-                Uuid.random(),
-                text.take(60),
-                userId,
-                systemPrompt,
-                null,
-                now,
-                now).also {
-                    chats.create(it)
-                }
-            val user = userMessage(chat.id, null, text)
-            messages.insert(user)
-            val draft = assistantDraft(chat.id, user.id, modelName)
-            messages.insert(draft)
-            chats.touch(chat.id)
-            Prepared(chat, user, draft)
-        }
-        return generateAndFinish(prep, modelName)
-    }
-
-    @OptIn(ExperimentalUuidApi::class)
-    fun edit(nodeId: Uuid, text: String, modelName: String): SendResult {
-        if (text.isBlank() || modelName.isBlank()) throw InvalidRequestException("model and message are required")
-        val prep: Prepared = transaction {
+        model: String,
+    ): GenerationPreparation =
+        chatTransaction {
+            validate(text, model)
             val old = messages.get(nodeId) ?: throw MessageNotFoundException(nodeId.toString())
             if (old.role != Role.USER) throw InvalidRequestException("Редактировать можно только user-сообщения")
             val chat = chats.getForUpdate(old.chatId) ?: throw ChatNotFoundException(old.chatId.toString())
-            if (messages.listByChat(chat.id).any { it.status == MessageStatus.GENERATING }) {
-                throw ChatBusyException()
-            }
-            val user = userMessage(chat.id, old.parentId, text)   // «брат» старого узла
-            messages.insert(user)
-            val draft = assistantDraft(chat.id, user.id, modelName)
-            messages.insert(draft)
-            chats.touch(chat.id)
-            Prepared(chat, user, draft)
+            existingPreparation(draftId)?.let { return@chatTransaction it }
+            checkAvailable(chat)
+            prepare(chat, old.parentId, text, model, draftId)
         }
-        return generateAndFinish(prep, modelName)
-    }
 
-    @OptIn(ExperimentalUuidApi::class)
-    private fun generateAndFinish(p: Prepared, modelName: String): SendResult {
-        val history: List<Message> = transaction {
-            messages.pathToRoot(p.user.id)
+    fun finish(
+        draftId: Uuid,
+        text: String?,
+        errorCode: String?,
+    ): StoredGeneration =
+        chatTransaction {
+            val draft = messages.get(draftId) ?: throw MessageNotFoundException(draftId.toString())
+            val chat = chats.getForUpdate(draft.chatId) ?: throw ChatNotFoundException(draft.chatId.toString())
+            val current = messages.get(draftId) ?: throw MessageNotFoundException(draftId.toString())
+            val final = if (current.status == MessageStatus.GENERATING) store(current, text.orEmpty(), errorCode) else current
+            stored(chat, final)
         }
-        val started = System.nanoTime()
-        try {
-            val text = synchronized(gate) {
-                models.generate(modelName, p.chat.systemPrompt, history, maxTokens = 10)
-            }
-            finish(p.draft.id, text, MessageStatus.DONE, started, null)
-            return SendResult(p.chat.id, p.user.id, p.draft.id, text)
-        } catch (e: Exception) {
-            finish(p.draft.id, "", MessageStatus.FAILED, started, e.message)
-            throw e
-        }
-    }
 
-    @OptIn(ExperimentalUuidApi::class)
-    private fun finish(
-        id: Uuid,
-        content: String,
-        status: MessageStatus,
-        startedNanos: Long,
-        error: String?,
-    ) {
-        val latency = ((System.nanoTime() - startedNanos) / 1_000_000).toInt()
+    fun listMessages(chatId: Uuid): List<Message> =
+        chatTransaction {
+            chats.getForUpdate(chatId) ?: throw ChatNotFoundException(chatId.toString())
+            messages.listByChat(chatId).map(::expireStale)
+        }
+
+    private fun <T> chatTransaction(block: JdbcTransaction.() -> T): T =
         transaction {
-            messages.finish(
-                id = id,
-                content = content,
-                status = status,
-                promptTokens = null,
-                completionTokens = null,
-                latencyMs = latency,
-                finishReason = if (status == MessageStatus.DONE) "stop" else "error",
-                error = error,
-            )
+            maxAttempts = 1
+            queryTimeout = 3
+            block()
+        }
+
+    private fun validate(
+        text: String,
+        model: String,
+    ) {
+        if (text.isBlank() || model.isBlank()) throw InvalidRequestException("model and message are required")
+    }
+
+    private fun checkAvailable(chat: Chat) {
+        val tree = messages.listByChat(chat.id).map(::expireStale)
+        if (tree.any { it.status == MessageStatus.GENERATING }) throw ChatBusyException()
+    }
+
+    private fun expireStale(message: Message): Message =
+        if (message.status == MessageStatus.GENERATING && Clock.System.now() - message.createdAt >= 6.minutes) {
+            store(message, "", "workflow_timeout")
+        } else {
+            message
+        }
+
+    private fun store(
+        draft: Message,
+        text: String,
+        errorCode: String?,
+    ): Message {
+        val status = if (errorCode == null) MessageStatus.DONE else MessageStatus.FAILED
+        val latency = Clock.System.now() - draft.createdAt
+        messages.finish(
+            id = draft.id,
+            content = text,
+            status = status,
+            promptTokens = null,
+            completionTokens = null,
+            latencyMs = latency.inWholeMilliseconds.coerceIn(0, Int.MAX_VALUE.toLong()).toInt(),
+            finishReason = if (errorCode == null) "stop" else "error",
+            error = errorCode,
+        )
+        return draft.copy(content = text, status = status, error = errorCode)
+    }
+
+    private fun stored(
+        chat: Chat,
+        draft: Message,
+    ) = StoredGeneration(
+        SendResult(draft.chatId, requireNotNull(draft.parentId), draft.id, draft.content),
+        draft.error,
+        chat.creatorId.toString(),
+    )
+
+    private fun existingPreparation(draftId: Uuid): GenerationPreparation? {
+        val draft = messages.get(draftId) ?: return null
+        val chat = chats.getForUpdate(draft.chatId) ?: throw ChatNotFoundException(draft.chatId.toString())
+        val current = messages.get(draftId) ?: throw MessageNotFoundException(draftId.toString())
+        val final = expireStale(current)
+        return if (final.status == MessageStatus.GENERATING) {
+            GenerationPreparation.Ready(input(chat, requireNotNull(final.parentId), requireNotNull(final.modelName)))
+        } else {
+            GenerationPreparation.Finished(stored(chat, final))
         }
     }
 
-    @OptIn(ExperimentalUuidApi::class)
-    fun listMessages(chatId: Uuid): List<Message> = transaction {
-        chats.getForUpdate(chatId) ?: throw ChatNotFoundException(chatId.toString())
-        messages.listByChat(chatId)
+    private fun prepare(
+        chat: Chat,
+        parentId: Uuid?,
+        text: String,
+        model: String,
+        draftId: Uuid,
+    ): GenerationPreparation.Ready {
+        val now = Clock.System.now()
+        val user = Message(Uuid.random(), chat.id, parentId, Role.USER, null, text, MessageStatus.DONE, createdAt = now)
+        messages.insert(user)
+        messages.insert(Message(draftId, chat.id, user.id, Role.ASSISTANT, model, "", MessageStatus.GENERATING, createdAt = now))
+        chats.touch(chat.id)
+        return GenerationPreparation.Ready(input(chat, user.id, model))
     }
 
-    private fun now(): Instant = Clock.System.now()
-
-    @OptIn(ExperimentalUuidApi::class)
-    private fun userMessage(
-        chatId: Uuid,
-        parentId: Uuid?,
-        text: String
-    ) = Message(
-        id = Uuid.random(),
-        chatId = chatId,
-        parentId = parentId,
-        role = Role.USER,
-        modelName = null,
-        content = text,
-        status = MessageStatus.DONE,
-        createdAt = now(),
+    private fun input(
+        chat: Chat,
+        userNode: Uuid,
+        model: String,
+    ) = GenerationInput(
+        model,
+        chat.systemPrompt,
+        messages.pathToRoot(userNode).map { it.content },
     )
+}
 
-    @OptIn(ExperimentalUuidApi::class)
-    private fun assistantDraft(
-        chatId: Uuid,
-        parentId: Uuid,
-        modelName: String
-    ) = Message(
-        id = Uuid.random(),
-        chatId = chatId,
-        parentId = parentId,
-        role = Role.ASSISTANT,
-        modelName = modelName,
-        content = "",
-        status = MessageStatus.GENERATING,
-        createdAt = now(),
-    )
+data class GenerationInput(
+    val model: String,
+    val systemPrompt: String,
+    val history: List<String>,
+)
+
+data class StoredGeneration(
+    val result: SendResult,
+    val error: String?,
+    val userId: String,
+)
+
+sealed interface GenerationPreparation {
+    data class Ready(
+        val input: GenerationInput,
+    ) : GenerationPreparation
+
+    data class Finished(
+        val generation: StoredGeneration,
+    ) : GenerationPreparation
 }

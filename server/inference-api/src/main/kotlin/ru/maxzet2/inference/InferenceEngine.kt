@@ -5,14 +5,18 @@ import ru.maxzet2.common.ModelInput
 import ru.maxzet2.common.ModelOutput
 import ru.maxzet2.dto.EngineModel
 
-interface InferenceEngine : AutoCloseable { // лучший кандидат на микросервисы
+interface InferenceEngine : AutoCloseable {
     fun isReady(): Boolean
+
     fun infer(
         modelName: String,
-        input: ModelInput
+        input: ModelInput,
     ): ModelOutput
 
     fun listModels(): List<EngineModel>
 
-    fun inferLogits(modelName: String, input: ModelInput): LogitsOutput
+    suspend fun inferLogits(
+        modelName: String,
+        input: ModelInput,
+    ): LogitsOutput
 }

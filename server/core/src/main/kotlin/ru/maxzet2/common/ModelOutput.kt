@@ -4,5 +4,5 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class ModelOutput(
-    val logits: FloatArray
+    val logits: FloatArray,
 )

@@ -8,7 +8,6 @@ import java.nio.file.Path
 class HuggingFaceTokenizerAdapter(
     tokenizerFile: Path,
 ) : Tokenizer {
-
     private val tokenizer = HuggingFaceTokenizer.newInstance(tokenizerFile)
 
     override fun encode(text: String): TokenizedInput {
@@ -20,10 +19,11 @@ class HuggingFaceTokenizerAdapter(
         )
     }
 
-    override fun decode(ids: LongArray): String =
-        tokenizer.decode(ids, true)
+    override fun decode(ids: LongArray): String = tokenizer.decode(ids, true)
 
     override fun eosTokenId(): Int? = null
+
     override fun bosTokenId(): Int? = null
+
     override fun padTokenId(): Int? = null
 }

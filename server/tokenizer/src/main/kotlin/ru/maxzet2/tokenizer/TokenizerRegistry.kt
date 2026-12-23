@@ -1,8 +1,8 @@
 package ru.maxzet2.tokenizer
 
+import Tokenizer
 import ru.maxzet2.error.InvalidRequestException
 import ru.maxzet2.error.ModelNotFoundException
-import Tokenizer
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap

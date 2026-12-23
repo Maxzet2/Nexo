@@ -1,8 +1,8 @@
 package ru.maxzet2.tokenizer
 
-import java.nio.file.Files
 import ru.maxzet2.error.InvalidRequestException
 import ru.maxzet2.error.ModelNotFoundException
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 

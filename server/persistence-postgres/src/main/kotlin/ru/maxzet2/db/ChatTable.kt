@@ -1,9 +1,9 @@
 @file:OptIn(kotlin.uuid.ExperimentalUuidApi::class)
+
 package ru.maxzet2.db
 
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.datetime.timestamp
-
 
 object ChatTable : Table("chats") {
     val id = uuid("id")

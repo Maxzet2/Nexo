@@ -5,14 +5,15 @@ plugins {
 
 dependencies {
     api(project(":server:core"))
-    implementation(project(":server:inference-api"))
-    implementation(project(":server:tokenizer"))
-    // ChatService already manages Exposed transactions; preserve this coupling.
     implementation(libs.exposed.jdbc)
 }
 
 kotlin {
-    jvmToolchain(25)
+    jvmToolchain(
+        libs.versions.jdk
+            .get()
+            .toInt(),
+    )
 }
 
 tasks.test {

@@ -5,5 +5,5 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class EngineModel(
     val id: String,
-    val state: String
+    val state: String,
 )

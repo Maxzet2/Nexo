@@ -1,0 +1,32 @@
+syntax = "proto3";
+
+package nexo.inference.v1;
+option java_package = "ru.maxzet2.inference.rpc";
+option java_multiple_files = true;
+
+service ModelInference {
+  rpc Generate(GenerateRequest) returns (GenerateReply);
+  rpc ListModels(ListModelsRequest) returns (ListModelsReply);
+}
+
+message GenerateRequest {
+  string model = 1;
+  string system_prompt = 2;
+  repeated string history = 3;
+  int32 max_tokens = 4;
+}
+
+message GenerateReply {
+  string text = 1;
+}
+
+message ListModelsRequest {}
+
+message ListModelsReply {
+  repeated AvailableModel models = 1;
+}
+
+message AvailableModel {
+  string id = 1;
+  string state = 2;
+}
